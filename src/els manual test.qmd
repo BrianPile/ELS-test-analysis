@@ -1,0 +1,117 @@
+---
+title: "ELS Manual Test"
+author: "Brian Pile"
+format: html
+editor_options: 
+  chunk_output_type: inline
+---
+
+```{r}
+#| label: setup
+
+suppressPackageStartupMessages(library(tidyverse))
+library(here)
+library(devparext)
+theme_set(theme_bw())
+
+```
+
+```{r}
+#| label: load-liv-data
+
+liv_files = list.files(
+  path = here("..", "LIV"),
+  pattern = "-LIV[.]csv",
+  full.names = TRUE
+)
+
+df_liv0 = liv_files |> 
+  set_names() |> 
+  map(\(x) data.table::fread(x)) |> 
+  list_rbind(names_to = "fullpath") |> 
+  as_tibble()
+
+df_liv = df_liv0 |> 
+  rename(
+    current = `current[mA]`,
+    power = `power[mW]`,
+    voltage = `voltage[V]`,
+    mpd_current = `mpd_current[mA]`
+  ) |> 
+  mutate(
+    current = current * 1e-3,
+    power = power * 1e-3
+  ) |> 
+  mutate(
+    fname = basename(fullpath),
+    .after = fullpath
+  ) |>
+  separate_wider_regex(
+    cols = fname,
+    patterns = c(
+      els_id = "[^-]+",
+      "-",
+      ch = "[^-]+",
+      "-",
+      temperature = "[^-]+",
+      "-",
+      timestamp = "\\d{4}-\\d{2}-\\d{2}_\\d{2}-\\d{2}-\\d{2}",
+      "-",
+      test_id = "[^-]+",
+      "-LIV[.]csv$"
+    ),
+    too_few = "error",
+  )
+
+```
+
+```{r}
+#| label: li-curves
+
+df_liv |> 
+  filter(str_detect(test_id, "NSM_setup")) |> 
+  mutate(test_id = str_remove(test_id, "NSM_setup_")) |> 
+  ggplot(aes(x = current /1e-3, y = power /1e-3, color = test_id)) +
+  geom_path() +
+  annotate(geom = "rect", xmin = 400, xmax = 5000, ymin = -100, ymax = 50,
+           fill = "gray90", color = "gray40", alpha = 0.5) +
+  coord_cartesian(xlim = c(0, 500), ylim = c(0, 100)) +
+  scale_y_continuous(breaks = seq(0, 200, 20)) +
+  # scale_color_manual(values = c("blue", "magenta"), labels = c("op1", "op2")) +
+  facet_grid(els_id ~ ch) +
+  theme(
+    axis.text.x = element_text(angle = -90)
+  ) +
+  labs(
+    title = "L-I curves, 50C",
+    subtitle = "compare test by POET (op1) and NSM (op2) engineers",
+    x = "Current (mA)",
+    y = "Power (mW)"
+  ) +
+  theme(
+    legend.position = "right"
+  )
+
+```
+
+```{r}
+#| label: vi-curves
+
+df_liv |> 
+  filter(str_detect(test_id, "NSM_setup")) |> 
+  ggplot(aes(x = current /1e-3, y = voltage, color = test_id)) +
+  geom_path() +
+  # coord_cartesian(xlim = c(0, 500), ylim = c(0, 100)) +
+  # scale_y_continuous(breaks = seq(0, 200, 20)) +
+  facet_grid(els_id ~ ch) +
+  theme(
+    axis.text.x = element_text(angle = -90)
+  ) +
+  labs(
+    title = "V-I curves, 50C",
+    subtitle = "compare test by POET (op1) and NSM (op2) engineers",
+    x = "Current (mA)",
+    y = "Voltage (V)"
+  )
+
+```
