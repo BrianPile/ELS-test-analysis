@@ -1,0 +1,189 @@
+---
+title: "ELS Auto Test"
+author: "Brian Pile"
+format: html
+editor_options: 
+  chunk_output_type: console
+---
+
+```{r}
+#| label: setup
+
+suppressPackageStartupMessages(library(tidyverse))
+library(here)
+library(devparext)
+
+theme_set(theme_bw())
+
+```
+
+# Calibration
+
+```{r}
+
+#| label: load-data
+
+df_cal = readxl::read_excel(
+  path = here("..", "auto test", "test set calibration", "insertion loss measurements.xlsx")
+) |> 
+  janitor::clean_names(case = "old_janitor") |>
+  rename(
+    temperature = temperature_c,
+    If = if_ma,
+    Pin = pin_mpo_dbm,
+    Pout = pout_opm_dbm,
+    IL = il_db
+  ) |> 
+  mutate(ch = paste0("CH", ch))
+
+```
+
+## Insertion Loss Measurement
+
+Insertion loss measurements are taken between ELS MPO connector and detector at output of splitter at output of optcal switch.
+
+ELS MPO --> MPO-FC/APC fanout cable --> 8x1 optical switch --> 90/10 splitter --> 90% port into detector
+
+```{r}
+
+df_cal |> 
+  ggplot(aes(x = ch, y = IL)) +
+  geom_boxplot(outlier.shape = NA) +
+  geom_jitter(width = 0.1) +
+  coord_cartesian(ylim = c(-2, 0)) +
+  scale_y_continuous(breaks = seq(-5, 5, 0.2)) +
+  labs(
+    title = "Insertion Loss from ELS MPO to 90% splitter tap",
+    x = NULL,
+    y = "IL (dB)"
+  )
+
+```
+
+
+```{r}
+
+df_cal |> 
+  summarize(
+    .by = c(ch),
+    n = n(),
+    n_outs = sum(!devparext::isnt_outlier_tukey(IL)),
+    avg = mean(IL),
+    median = median(IL),
+    sd = sd(IL),
+    range = max(IL) - min(IL)
+  )
+
+```
+
+
+# Compare LeiQi and Manual Test Data
+
+```{r}
+
+
+
+```
+
+
+
+# Auto - Manual Test Comparison
+
+```{r}
+#| label: load-raw-liv
+
+# manual tester raw liv data
+df_liv_manual = data.table::fread(file = here("data", "processed", "ELS manual test - combined liv data.csv")) |> 
+  as_tibble() |> 
+  mutate(test_station = "manual")
+
+# auto tester raw liv data
+auto_liv_file = here("..", "auto test", "rawdata output copy paste from c drive", "copied on 20250807", "rawdata", "ELS_DATA_LIV.20250807143633")
+
+df_liv_auto = read_csv(auto_liv_file, show_col_types = FALSE) |> 
+  janitor::clean_names(case = "old_janitor") |> 
+  select(
+    els_id = sn,
+    ch = lane,
+    current = curr_ma,
+    power = pow_mw,
+    voltage = vol_v,
+    mpd_current = mpd_ua
+  ) |> 
+  mutate(
+    current = current * 1e-3,
+    power = power * 1e-3,
+    test_station = "auto",
+    ch = paste0("CH", ch)
+  ) |> 
+  mutate(dut_id = paste(sep = "-", els_id, ch), .after = ch) |> 
+  filter(els_id == "ELS0004")
+  # glimpse()
+
+# combine rows of liv data
+df_liv = bind_rows(df_liv_manual, df_liv_auto)
+
+```
+
+```{r}
+#| label: data-filtering
+
+# df_liv = df_liv |> 
+#   filter(
+#     .by = c(dut_id, test_id)
+#   )
+
+```
+
+
+```{r}
+#| label: li-compare
+
+df_liv |>
+  filter(
+    els_id == "ELS0004",
+    test_id %in% c("test_semi_auto", NA)
+  ) |> 
+  ggplot(aes(x = current / 1e-3, y = power /1e-3, color = test_station)) +
+  geom_path() +
+  facet_wrap(els_id ~ ch, nrow = 2) +
+  theme(
+    axis.text.x = element_text(angle = -90)
+  )
+
+
+```
+
+```{r}
+#| label: li-compare
+
+df_liv |>
+  filter(
+    els_id == "ELS0004",
+    test_id %in% c("test_semi_auto", NA)
+  ) |> 
+  select(test_station, els_id, ch, dut_id, current:mpd_current) |> 
+  pivot_wider(
+    names_from = test_station,
+    values_from = c(power:mpd_current)
+  ) |> 
+  mutate(ratio = 10* log10(power_auto / power_manual)) |> 
+  ggplot(aes(x = current/1e-3, y = ratio)) +
+  geom_path() +
+  coord_cartesian(xlim = c(50, 500), ylim = c(-3, 0)) +
+  facet_wrap(els_id ~ ch)
+  
+  
+  # ggplot(aes(x = current / 1e-3, y = power /1e-3, color = test_station)) +
+  # geom_path() +
+  # facet_wrap(els_id ~ ch, nrow = 2) +
+  # theme(
+  #   axis.text.x = element_text(angle = -90)
+  # )
+
+```
+
+
+
+
+

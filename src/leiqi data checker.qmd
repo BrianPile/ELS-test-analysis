@@ -1,0 +1,149 @@
+---
+title: "LeiQi Data Checker"
+author: "Brian Pile"
+format:
+  html:
+    toc: true
+embed-resources: true
+execute: 
+  echo: false
+---
+
+```{r}
+#| label: setup
+
+suppressPackageStartupMessages(library(tidyverse))
+library(here)
+theme_set(theme_bw())
+
+fiber_colors = c("black", "red", "gray70", "gray40", "brown", "green", "orange", "blue")
+
+```
+
+```{r}
+#| label: load-data
+
+file_path = here("..", "docs", "LeiQi fiber aligner data")
+aa_files = list.files(
+  path = file_path,
+  pattern = "bp edit",
+  full.names = TRUE
+)
+
+df0 = aa_files |> 
+  set_names() |> 
+  map(\(x) readxl::read_excel(
+    x,
+    col_types = c("date", rep("text", 46))
+  )) |> 
+  list_rbind() |> 
+  mutate(
+    across(AA1:PER8, as.numeric)
+  ) |> 
+  rename(
+    els_id = SN
+  ) |>
+  pivot_longer(
+    cols = AA1:PER8,
+    names_to = c("process_step", "ch"),
+    values_to = "power",
+    names_pattern = "(.+)(\\d)"
+  ) |>
+  mutate(
+    # ch = paste0("CH", ch),
+    dut_id = paste(sep = "-", els_id, ch)
+  ) |> 
+  relocate(ch, dut_id, .after = els_id) |> 
+  mutate(
+    process_step = as.factor(process_step) |>
+      fct_relevel("AA", "BeforeUV", "AfterUV", "UVDrop")
+  )
+
+# calculate parameter change
+df_power = df0 |>
+  filter(!(process_step %in% c("UVDrop", "PER"))) |> 
+  mutate(
+    .by = c(els_id, ch),
+    dP = power - first(power, order_by = process_step)
+  )
+
+```
+
+# alignment data
+
+## power
+
+```{r}
+
+df_power |> 
+  filter(
+    # power > 0,
+    process_step != "UVDrop"
+  ) |> 
+  ggplot(aes(x = process_step, y = power, color = ch, group = dut_id)) +
+  geom_line() +
+  geom_point() +
+  scale_color_manual(values = fiber_colors) + 
+  coord_cartesian(ylim = c(-3, 20)) +
+  facet_wrap(~ els_id) +
+  labs(
+    title = "LeiQi Fiber Alignment Power, 100mA, 50C",
+    subtitle = "panels by ELS ID",
+    y = "Power (dBm)"
+  )
+
+```
+
+## power change
+
+```{r}
+
+df_power |> 
+  filter(
+    # power > 0
+  ) |> 
+  ggplot(aes(x = process_step, y = dP, color = ch, group = dut_id)) +
+  geom_line() +
+  geom_point() +
+  scale_color_manual(values = fiber_colors) + 
+  coord_cartesian(ylim = c(-1, 1)) +
+  facet_wrap(~ els_id) +
+  labs(
+    title = "LeiQi Auto Fiber Aligner Power Data, 100mA, 50",
+    subtitle = "panels by ELS ID",
+    y = "Power Change (dB)"
+  )
+
+```
+
+# PER
+
+```{r}
+#| label: load-per-data
+
+df_per = df0 |>
+  filter(process_step == "PER") |> 
+  rename(PER = power)
+  
+```
+
+```{r}
+
+df_per |>
+  ggplot(aes(x = ch, y = PER)) +
+  geom_point() +
+  geom_hline(yintercept = 13, color = "red", linetype = 2) +
+  facet_wrap(~ els_id) +
+  labs(
+    title = "Polarization Extinction Ratio, 100mA, 50C",
+    subtitle = "panels by ELS ID",
+    y = "PER (dB)"
+  )
+
+```
+
+
+
+
+
+

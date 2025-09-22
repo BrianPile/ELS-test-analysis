@@ -1,0 +1,882 @@
+---
+title: "ELS Manual Test Analysis"
+author: "Brian Pile"
+format:
+  html:
+    toc: true
+editor_options: 
+  chunk_output_type: inline
+embed-resources: true
+---
+
+```{r}
+#| label: setup
+
+# TODO: change wavelength spec to relative one, with LSL = -2nm and USL = 2nm
+# TODO: add KINK spec?
+
+suppressPackageStartupMessages(library(tidyverse))
+library(here)
+library(devparext)
+library(openxlsx)
+source(here("src", "combine_raw_liv_csv.r"))
+theme_set(theme_bw())
+
+# load ELS specs for manual tester
+df_spec = readxl::read_xlsx(
+  path = "/Users/brianpile/POET Technologies Dropbox/Brian Pile/Product Engineering/NPD/Engineering Documentation/ELS/Celestial/NPD Phase Progress/Beta/Specification/ELS test specification table v0.xlsx",
+  sheet = "spec"
+  )
+
+# wavelength targets
+df_wl = tribble(
+  ~ch_oe, ~Lpspec,
+  0,      1568.77,
+  1,      1572.06,
+  2,      1575.37,
+  3,      1578.69,
+  4,      1582.02
+)
+
+```
+
+```{r}
+
+# load raw LIV data ----
+combined_liv_path = here("data", "processed", "ELS manual test - combined liv data.csv")
+if (fs::file_exists(combined_liv_path)) {
+  message("Loading combined LIV csv data file!!!")
+  df_liv = data.table::fread(file = combined_liv_path)
+} else {
+  message("Combined LIV data file doesn't exist!!! Combining files and saving to big csv file now!!!")
+  liv_dir = here("..", "manual test", "LIV")
+  df_liv = combine_raw_liv_csv(raw_dir = liv_dir, output_path = combined_liv_path)
+}
+
+# load raw OSA data ----
+
+
+```
+
+
+
+```{r}
+#| label: load-liv-data
+
+path_liv = here("data", "processed", "ELS manual test - combined liv data.csv")
+if (file.exists(path_liv)) {
+  
+  message("Loading combined LIV data from csv file")
+  
+  df_liv = data.table::fread(file = path_liv) |>
+    as_tibble() |> 
+    mutate(
+      test_id = as.factor(test_id),
+      test_id = fct_relevel(test_id, "UVcure", "OvenRamp", "TC10", "FinalTest")
+    )
+  
+} else {
+  
+  message("Combined LIV doesn't exist!! Loading raw csv files and creating combined LIV csv file now!!!")
+  
+  liv_files = list.files(
+    path = here("..", "manual test", "LIV"),
+    pattern = "-LIV[.]csv",
+    full.names = TRUE
+  )
+  
+  df_liv0 = liv_files |> 
+    set_names() |> 
+    map(\(x) data.table::fread(x)) |> 
+    list_rbind(names_to = "fullpath") |> 
+    as_tibble()
+  
+  df_liv = df_liv0 |> 
+    rename(
+      current = `current[mA]`,
+      power = `power[mW]`,
+      voltage = `voltage[V]`,
+      mpd_current = `mpd_current[mA]`
+    ) |> 
+    mutate(
+      current = current * 1e-3,
+      power = power * 1e-3,
+      mpd_current = mpd_current * 1e-3
+    ) |> 
+    mutate(
+      fname = basename(fullpath),
+      .after = fullpath
+    ) |>
+    separate_wider_regex(
+      cols = fname,
+      patterns = c(
+        els_id = "[^-]+", "-",
+        ch = "[^-]+", "-",
+        temperature = "[^-]+", "-",
+        timestamp = "\\d{4}-\\d{2}-\\d{2}_\\d{2}-\\d{2}-\\d{2}", "-",
+        test_id = "[^-]+", "-LIV[.]csv$"
+      ),
+      too_few = "error",
+      cols_remove = FALSE
+    ) |> 
+    relocate(fname, .before = els_id) |>
+    mutate(els_num = parse_number(els_id), .after = els_id) |> 
+    mutate(ch = parse_number(ch)) |>
+    mutate(ch_oe = (ch-1) %% 4 + 1, .after = ch) |> 
+    mutate(oe_position = (ch-1) %/% 4 + 1, .after = els_num) |> 
+    select(-fullpath)
+  
+  
+  # adjust ELS channel numbering for pre production builds that use CH0-CH3
+  ELS_NUM_START_PRODUCTION = 20
+  df_liv = df_liv |> 
+    mutate(ch_oe = if_else(els_num <= ELS_NUM_START_PRODUCTION, ch_oe - 1, ch_oe, NA)) |>
+    mutate(dut_id = paste(sep = "-", els_id, ch), .after = els_num)
+  
+  # convert test_id to factor, for sorting properly in sequence
+  df_liv = df_liv |> 
+    mutate(
+      test_id = as.factor(test_id),
+      test_id = fct_relevel(test_id, "UVcure", "OvenRamp", "TC10", "FinalTest")
+    )
+  
+  data.table::fwrite(df_liv, file = path_liv)
+  rm(df_liv0)
+  
+}
+
+```
+
+```{r}
+#| label: load-osa-data
+
+path_osa = here("data", "processed", "ELS manual test - combined osa data.csv")
+if (file.exists(path_osa)) {
+  
+  message("Loading combined OSA data from csv file")
+  df_osa = data.table::fread(file = path_osa) |> as_tibble()
+  
+} else {
+  
+  message("Combined OSA doesn't exist!! Loading raw csv files and creating combined OSA csv file now!!!")
+  
+  osa_files = list.files(
+    path = here("..", "manual test", "OSA"),
+    pattern = "-OSA[.]csv",
+    full.names = TRUE
+  )
+  
+  df_osa0 = osa_files |> 
+    set_names() |> 
+    map(\(x) data.table::fread(x)) |> 
+    list_rbind(names_to = "fullpath") |> 
+    as_tibble()
+  
+  df_osa = df_osa0 |> 
+    mutate(
+      fname = basename(fullpath), .after = fullpath,
+    ) |> 
+    rename(
+      wavelength = `wavelength[nm]`,
+      power = `power[dBm]`
+    ) |> 
+    separate_wider_regex(
+      cols = fname,
+      patterns = c(
+        els_id = "^ELS\\d{4}", "-",
+        ch = "CH\\d", "-",
+        temperature = "\\d{2}C", "-",
+        If = "\\d{3}", "mA-",
+        timestamp = "\\d{4}-\\d{2}-\\d{2}_\\d{2}-\\d{2}-\\d{2}", "-",
+        test_id = "[^-]+", "-OSA[.]csv"
+      ),
+      too_few = "error"
+    ) |> 
+    mutate(els_num = parse_number(els_id), .after = els_id) |> 
+    mutate(ch = parse_number(ch)) |> 
+    mutate(ch_oe = (ch-1) %% 4 + 1, .after = ch) |> 
+    mutate(oe_position = (ch-1) %/% 4 + 1, .after = els_num) |> 
+    select(-fullpath)
+  
+  
+  # adjust ELS channel numbering for pre production builds that use CH0-CH3
+  ELS_NUM_START_PRODUCTION = 20
+  df_osa = df_osa |> 
+    mutate(ch_oe = if_else(els_num <= ELS_NUM_START_PRODUCTION, ch_oe - 1, ch_oe, NA)) |> 
+    mutate(dut_id = paste(sep = "-", els_id, ch), .after = els_num)
+  
+  # convert test_id to factor
+  df_osa = df_osa |> 
+    mutate(
+      test_id = as.factor(test_id),
+      test_id = fct_relevel(test_id, "UVcure", "OvenRamp", "TC10", "FinalTest")
+    )
+  
+  # join WL spec
+  df_osa = left_join(df_osa, df_wl) |> 
+    relocate(Lpspec, .after = ch_oe)
+  
+  data.table::fwrite(df_osa, file = path_osa)
+  rm(df_osa0)
+}
+
+```
+
+```{r}
+#| label: data-filtering
+
+df_liv = df_liv |>
+  filter(
+    .by = c(els_id, ch, test_id),
+    timestamp == max(timestamp)
+  )
+
+df_osa = df_osa |>
+  filter(
+    .by = c(els_id, ch, test_id),
+    timestamp == max(timestamp)
+  )
+
+```
+
+```{r}
+#| label: data-summarization
+
+## LIV ----
+Ifvec = c(100, 200, 300, 400, 500)*1e-3
+Ixvec = 50e-3
+Popvec = c(50, 63)*1e-3
+Ik1 = 250
+Ik2 = 495
+
+df_summary_liv = df_liv |> 
+  group_by(across(-c(current:mpd_current))) |> 
+  summarize_raw_liv_data(
+    If_vec = Ifvec,
+    Ix_vec = Ixvec,
+    Pop_vec = Popvec,
+    Ik1 = Ik1,
+    Ik2 = Ik2
+  ) |> 
+  ungroup() |> 
+  mutate(KINK = abs(KINK))
+
+df_summary_mpd_long = df_liv |> 
+  group_by(across(-c(current:mpd_current))) |> 
+  reframe(
+    Idark = extract_pf_from_pi(current, mpd_current, I0 = 1e-3),
+    Ifpd_index = seq_along(Ifvec),
+    Ipd = map_dbl(Ifvec, \(x) extract_pf_from_pi(current, mpd_current, I0 = x) /1e-3)
+  )
+
+df_summary_mpd = df_summary_mpd_long |> 
+  pivot_wider(
+    names_from = Ifpd_index,
+    values_from = Ipd,
+    names_sep = "",
+    names_prefix = "Ipd"
+  )
+
+df_summary_liv = full_join(df_summary_liv, df_summary_mpd)
+
+
+## OSA ----
+df_summary_osa = df_osa |> 
+  group_by(across(-c(wavelength, power))) |> 
+  summarize(
+    Lp = extract_peak_wav(wavelength, power),
+    SMSR = extract_smsr(wavelength, power),
+    Pp = extract_peak_power(power),
+    BW20dB = extract_full_width(wavelength, power, threshold = -20, plot_debug = FALSE),
+    .groups = "drop"
+  )
+
+# join the WL spec and create relative wavelength column
+df_summary_osa = df_summary_osa |> 
+  left_join(df_wl) |> 
+  relocate(Lpspec, .after = Lp) |> 
+  mutate(Lprel = Lp - Lpspec, .after = Lpspec)
+
+# pivot wider so each channel data is a single row
+df_summary_osa_wide = df_summary_osa |>
+  rename(If_osa = If) |> 
+  mutate(
+    .by = c(els_id, ch, timestamp),
+    If_index = seq_along(If_osa)
+  ) |> 
+  # arrange(els_id, ch, timestamp) |> 
+  pivot_wider(
+    names_from = If_index,
+    values_from = c(If_osa, Lp, Lprel, SMSR, Pp, BW20dB),
+    names_sep = ""
+  )
+
+## full summary
+df_summary = left_join(
+  x = df_summary_liv,
+  y = df_summary_osa_wide,
+  by = join_by(els_id, els_num, oe_position, ch, ch_oe, dut_id, test_id, temperature),
+  suffix = c("_liv", "_osa")
+) |> 
+  mutate(
+    test_id = fct_relevel(test_id, "UVcure", "OvenRamp", "TC10", "FinalTest")
+  ) |> 
+  arrange(els_id, test_id, ch)
+
+```
+
+# in-process parameter change
+
+```{r}
+
+df_summary = df_summary |> 
+  mutate(
+    .by = c(els_id, ch),
+    dPf4_pct = 100*(Pf4/first(Pf4, order_by = test_id) - 1)
+  )
+
+```
+
+# PASS / FAIL Judgement
+
+```{r}
+
+# METHOD3 pivot methed improved chat gpt helped... ----
+# If you haven't already defined these:
+cond_true    <- TRUE
+cond_false   <- FALSE
+cond_missing <- FALSE
+
+# Ensure df_spec has one row per symbol (keep the first if there are duplicates)
+df_spec_clean = df_spec %>%
+  distinct(symbol, .keep_all = TRUE)
+
+df_summary_pf = df_summary |> 
+  select(els_id, ch, test_id, timestamp_liv, df_spec_clean$symbol) |> 
+  # Gather only the measurement columns that also appear as symbols in df_spec
+  pivot_longer(
+    cols = any_of(df_spec_clean$symbol),
+    names_to = "symbol",
+    values_to = "value"
+  ) |> 
+  # Bring in LSL/USL once
+  left_join(df_spec_clean |> select(symbol, LSL, USL), by = "symbol") |> 
+  # Compute pass/fail per row with your cond_* values
+  mutate(
+    pf_value = if_else(
+      condition = between(value, LSL, USL),
+      true      = cond_true,
+      false     = cond_false,
+      missing   = cond_missing
+    ),
+    pf_col = paste0("pf_", symbol)
+  ) |>
+  # Keep the original data + the computed pf flags, then go wide
+  select(-LSL, -USL, -symbol, -value) |> 
+  pivot_wider(
+    names_from  = pf_col,
+    values_from = pf_value
+  )
+
+df_summary_final = left_join(df_summary, df_summary_pf) |> 
+  mutate(
+    pf_final = if_all(
+      .cols = starts_with("pf_"),
+      .fns = \(x) x == TRUE
+    )
+  )
+
+
+# output excel file with conditional formatting
+if (!fs::file_exists(here("data", "output", "summary_testing_formatting.xlsx"))) {
+  
+  data_rows = 2:(nrow(df_summary_pf)+1)
+  pf_cols = 124:133
+  wb = createWorkbook()
+  addWorksheet(wb, "summary data")
+  writeData(wb, "summary data", df_summary_final)
+  fail_style = createStyle(bgFill = "#F2DCDB", fontColour = "#9C0006")  # red fill
+  pass_style = createStyle(bgFill = "#C6EFCE", fontColour = "#006100")  # green fill
+  conditionalFormatting(
+    wb, "summary data",
+    cols = pf_cols, rows = data_rows,
+    rule = "TRUE", type = "contains", style = pass_style
+  )
+  conditionalFormatting(
+    wb, "summary data",
+    cols = pf_cols, rows = data_rows,
+    rule = "FALSE", type = "contains", style = fail_style
+  )
+  freezePane(wb, "summary data", firstActiveRow = 2, firstActiveCol = 10)
+  addFilter(wb, "summary data", row = 1, cols = 1:ncol(df_summary_pf))
+  saveWorkbook(wb, here("data", "output", "summary_testing_formatting.xlsx"), overwrite = TRUE)
+  
+}
+```
+
+# In-Process Tracking
+
+```{r}
+#| label: li-curves-process
+
+df_liv |> 
+  filter(
+    els_num |> between(5, 10),
+    test_id %in% c("UVcure", "OvenRamp", "TC10", "FinalTest"),
+  ) |> 
+  ggplot(aes(x = current /1e-3, y = power /1e-3, color = test_id)) +
+  geom_path() +
+  annotate(geom = "rect", xmin = 400, xmax = 5000, ymin = -100, ymax = 50,
+           fill = "gray90", color = "gray40", alpha = 0.5) +
+  coord_cartesian(xlim = c(0, 500), ylim = c(0, 100)) +
+  scale_y_continuous(breaks = seq(0, 200, 20)) +
+  # scale_color_manual(values = c("blue", "magenta"), labels = c("op1", "op2")) +
+  facet_grid(els_id ~ ch) +
+  labs(
+    title = "L-I curves, 50C",
+    # subtitle = "compare test by POET (op1) and NSM (op2) engineers",
+    x = "Current (mA)",
+    y = "Power (mW)"
+  ) +
+  theme(
+    axis.text.x = element_text(angle = -90),
+    legend.position = "right"
+  )
+
+```
+
+```{r}
+#| label: mpd-curves-process
+
+df_liv |> 
+  filter(
+    test_id %in% c("UVcure", "OvenRamp", "TC10", "FinalTest")
+  ) |> 
+  # mutate(test_id = str_remove(test_id, "NSM_setup_")) |> 
+  ggplot(aes(x = current /1e-3, y = mpd_current, color = test_id)) +
+  geom_path() +
+  # annotate(geom = "rect", xmin = 400, xmax = 5000, ymin = -100, ymax = 50,
+  #          fill = "gray90", color = "gray40", alpha = 0.5) +
+  # coord_cartesian(xlim = c(0, 500), ylim = c(0, 100)) +
+  # scale_y_continuous(breaks = seq(0, 200, 20)) +
+  # scale_color_manual(values = c("blue", "magenta"), labels = c("op1", "op2")) +
+  facet_grid(els_id ~ ch) +
+  labs(
+    title = "Impd-I curves, 50C",
+    # subtitle = "compare test by POET (op1) and NSM (op2) engineers",
+    x = "LD Current (mA)",
+    y = "MPD Current (mA)"
+  ) +
+  theme(
+    axis.text.x = element_text(angle = -90),
+    legend.position = "right"
+  )
+  
+```
+
+
+```{r}
+#| label: delta-power-pct
+#| 
+
+df_summary |> 
+  filter(
+    els_num |> between(11, 20),
+    Pf4 > 1
+  ) |> 
+  ggplot(aes(x = test_id, y = dPf4_pct, group = dut_id, color = as.character(ch))) +
+  geom_line() +
+  geom_point() +
+  geom_hline(yintercept = c(-10, 10)) +
+  coord_cartesian(ylim = c(-100, 20)) +
+  facet_wrap(~ els_id) +
+  theme(
+    axis.text.x = element_text(angle = -90)
+  ) +
+  labs(
+    x = NULL,
+    y = "dPf4 (%)",
+    title = "Output Power Change, 400mA, 50C",
+    subtitle = "panels by ELS ID",
+    color = "channel"
+  )
+
+```
+
+# Curves
+
+```{r}
+
+# get list of els_is to analyze
+els_list = df_liv |> 
+  filter(
+    els_num |> between(0, 1000)
+  ) |> 
+  pull(els_id) |> 
+  unique()
+
+# create plots folder if it doesn't exist
+if (!fs::dir_exists(here("plots"))) {
+  fs::dir_create(here("plots"))
+}
+
+```
+
+## LI curves
+
+```{r}
+#| fig-width: 8
+#| fig-height: 5
+
+for (this_els in els_list) {
+  
+  p = df_liv |> 
+    filter(els_id == this_els) |> 
+    ggplot(aes(x = current/1e-3, y = power/1e-3, color = test_id)) +
+    geom_path() +
+    annotate(geom = "rect", xmin = 400, xmax = 5000, ymin = -100, ymax = 50,
+             fill = "gray90", color = "gray40", alpha = 0.5) +
+    coord_cartesian(xlim = c(0, 500), ylim = c(0, 100)) +
+    facet_wrap(~ ch, nrow = 2) +
+    labs(
+      title = str_glue("{this_els} LI curves, 50C"),
+      subtitle = "panes by els channel",
+      x = "Current (mA)",
+      y = "Power (mW)"
+    )
+  
+  print(p)
+  this_fname = here("plots", str_glue("LI curves {this_els}.png"))
+  if (!fs::file_exists(this_fname)){
+    ggsave(filename = this_fname, dpi = 300, width = 8, height = 5)
+  }
+}
+
+```
+
+## dLdI curves
+
+```{r}
+#| fig-width: 8
+#| fig-height: 5
+
+for (this_els in els_list) {
+  
+  p = df_liv |>
+    group_by(across(-c(current:mpd_current))) |> 
+    mutate(
+      dLdI = my_derivative(current, my_smooth(power, N = 3))
+    ) |> 
+    filter(els_id == this_els) |> 
+    ggplot(aes(x = current/1e-3, y = dLdI, color = test_id)) +
+    geom_path() +
+    # annotate(geom = "rect", xmin = 400, xmax = 5000, ymin = -100, ymax = 50,
+    #          fill = "gray90", color = "gray40", alpha = 0.5) +
+    coord_cartesian(xlim = c(0, 500), ylim = c(-0.5, 0.5)) +
+    facet_wrap(~ ch, nrow = 2) +
+    labs(
+      title = str_glue("{this_els} dLdI curves, 50C"),
+      subtitle = "panes by els channel",
+      x = "Current (mA)",
+      y = "SE (W/A)"
+    )
+  
+  print(p)
+  this_fname = here("plots", str_glue("dLdI curves {this_els}.png"))
+  if (!fs::file_exists(this_fname)){
+    ggsave(filename = this_fname, dpi = 300, width = 8, height = 5)
+  }
+}
+
+```
+
+## VI curves
+
+```{r}
+#| fig-width: 8
+#| fig-height: 5
+
+for (this_els in els_list) {
+  
+  p = df_liv |> 
+    filter(els_id == this_els) |> 
+    ggplot(aes(x = current/1e-3, y = voltage, color = test_id)) +
+    geom_path() +
+    facet_wrap(~ ch, nrow = 2) +
+    labs(
+      title = str_glue("{this_els} VI curves, 50C"),
+      subtitle = "panels by els channel",
+      x = "Current (mA)",
+      y = "Voltage (V)"
+    )
+  
+  print(p)
+  this_fname = here("plots", str_glue("dLdI curves {this_els}.png"))
+  if (!fs::file_exists(this_fname)){
+    ggsave(filename = this_fname, dpi = 300, width = 8, height = 5)
+  }
+}
+
+```
+
+## MPD curves
+
+```{r}
+#| fig-width: 8
+#| fig-height: 5
+
+for (this_els in els_list) {
+  
+  p = df_liv |> 
+    filter(els_id == this_els) |> 
+    ggplot(aes(x = current/1e-3, y = mpd_current/1e-3, color = test_id)) +
+    geom_path() +
+    facet_wrap(~ ch, nrow = 2) +
+    labs(
+      title = str_glue("{this_els} MPD curves, 50C"),
+      subtitle = "panels by els channel",
+      x = "Current (mA)",
+      y = "Impd (mA)"
+    )
+  
+  print(p)
+  this_fname = here("plots", str_glue("MPD curves {this_els}.png"))
+  if (!fs::file_exists(this_fname)){
+    ggsave(filename = this_fname, dpi = 300, width = 8, height = 5)
+  }
+}
+
+```
+
+## optical spectra, oe position
+
+```{r}
+#| fig-width: 8
+#| fig-height: 5
+
+for (this_els in els_list) {
+  
+  df_temp = df_osa |> 
+    filter(
+      els_id == this_els,
+      If == 400
+    )
+  
+  if (nrow(df_temp) == 0) {
+    
+    message(this_els, " has no rows of osa data!!!")
+    
+  } else {
+    
+    p = df_temp |> 
+      ggplot(aes(x = wavelength, y = power, color = as.character(ch))) +
+      geom_path() +
+      coord_cartesian(xlim = c(1565, 1585), ylim = c(-80, 20)) +
+      facet_wrap(~ oe_position, nrow = 2) +
+      labs(
+        title = str_glue("{this_els} optical spectra, 400mA, 50C"),
+        subtitle = "panels by OE position",
+        color = "CH",
+        x = "Wavelength (nm)",
+        y = "Power (dBm)"
+      )
+    
+    print(p)
+    this_fname = here("plots", str_glue("Spectra by oe {this_els}.png"))
+    if (!fs::file_exists(this_fname)){
+      ggsave(filename = this_fname, dpi = 300, width = 8, height = 5)
+    }
+  }
+}
+
+```
+
+
+## optical spectra, by channel
+```{r}
+#| fig-width: 8
+#| fig-height: 5
+
+for (this_els in els_list) {
+  
+  df_temp = df_osa |> 
+    filter(
+      els_id == this_els,
+    ) |> 
+    filter(
+      .by = c(els_id, ch),
+      timestamp == max(timestamp)
+    )
+  
+  if (nrow(df_temp) == 0) {
+    
+    message(str_glue("{this_els} has no rows of osa data!!!"))
+    
+  } else {
+    
+    p = df_temp |> 
+      ggplot(aes(x = wavelength - Lpspec, y = power, color = as.character(If))) +
+      geom_path() +
+      coord_cartesian(xlim = c(-3, 3), ylim = c(-80, 20)) +
+      facet_wrap(~ ch, nrow = 2) +
+      scale_color_manual(values = rev(rainbow(9))) +
+      labs(
+        title = str_glue("{this_els} relative optical spectra, 50C"),
+        subtitle = "panels by els channel",
+        color = "If (mA)",
+        x = "Relative Wavelength (nm)",
+        y = "Power (mW)"
+      )
+    
+    print(p)
+    this_fname = here("plots", str_glue("Spectra by channel {this_els}.png"))
+    if (!fs::file_exists(this_fname)){
+      ggsave(filename = this_fname, dpi = 300, width = 8, height = 5)
+    }
+    
+  }
+}
+```
+
+## peak wavelength
+
+```{r}
+#| fig-width: 8
+#| fig-height: 5
+
+for (this_els in els_list) {
+  
+  df_temp = df_summary_osa |> 
+    filter(els_id == this_els)
+  
+  if (nrow(df_temp) == 0) {
+    
+    message(str_glue("{this_els} has no rows of osa summary data!!!"))
+    
+  } else {
+    
+    p = df_summary_osa |> 
+      filter(els_id == this_els) |> 
+      ggplot(aes(x = If, y = Lprel, color = test_id)) +
+      geom_line() +
+      geom_point() +
+      geom_hline(yintercept = c(-2, 2)) +
+      coord_cartesian(ylim = c(-4, 4)) +
+      facet_wrap(~ ch, nrow = 2) +
+      labs(
+        title = str_glue("{this_els} peak wavelength, 50C"),
+        subtitle = "panels by els channel",
+        x = "Current (mA)",
+        y = "Rel Lp (nm)"
+      )
+    
+    print(p)
+    this_fname = here("plots", str_glue("Peak WL {this_els}.png"))
+    if (!fs::file_exists(this_fname)){
+      ggsave(filename = this_fname, dpi = 300, width = 8, height = 5)
+    }
+  }
+}
+
+```
+
+## side mode suppression ratio
+
+```{r}
+#| fig-width: 8
+#| fig-height: 5
+
+for (this_els in els_list) {
+  
+  df_temp = df_summary_osa |> 
+    filter(els_id == this_els)
+  
+  if (nrow(df_temp) == 0) {
+    
+    message(str_glue("{this_els} has no rows of osa summary data!!!"))
+    
+  } else {
+    
+    p = df_summary_osa |> 
+      filter(els_id == this_els) |> 
+      ggplot(aes(x = If, y = SMSR, color = test_id)) +
+      geom_line() +
+      geom_point() +
+      geom_hline(yintercept = c(35)) +
+      coord_cartesian(ylim = c(0, 80)) +
+      facet_wrap(~ ch, nrow = 2) +
+      labs(
+        title = str_glue("{this_els} SMSR, 50C"),
+        subtitle = "panels by els channel",
+        x = "Current (mA)",
+        y = "SMSR (dB)"
+        
+      )
+    
+    print(p)
+    this_fname = here("plots", str_glue("SMSR {this_els}.png"))
+    if (!fs::file_exists(this_fname)){
+      ggsave(filename = this_fname, dpi = 300, width = 8, height = 5)
+    }
+    
+  }
+}
+
+```
+
+## 20dB bandwidth
+
+```{r}
+#| fig-width: 8
+#| fig-height: 5
+
+for (this_els in els_list) {
+  
+  df_temp = df_summary_osa |> 
+    filter(els_id == this_els)
+  
+  if (nrow(df_temp) == 0) {
+    
+    message(str_glue("{this_els} has no rows of osa summary data!!!"))
+    
+  } else {
+    
+    p = df_summary_osa |> 
+      filter(els_id == this_els) |> 
+      ggplot(aes(x = If, y = BW20dB, color = test_id)) +
+      geom_line(na.rm = TRUE) +
+      geom_point(na.rm = TRUE) +
+      geom_hline(yintercept = c(0.15)) +
+      coord_cartesian(ylim = c(0, 0.2)) +
+      facet_wrap(~ ch, nrow = 2) +
+      labs(
+        title = str_glue("{this_els} BW20dB, 400mA, 50C"),
+        subtitle = "panels by els channel",
+        x = "Current (mA)",
+        y = "BW20dB (nm)"
+      )
+    
+    print(p)
+    this_fname = here("plots", str_glue("BW20dB {this_els}.png"))
+    if (!fs::file_exists(this_fname)){
+      ggsave(filename = this_fname, dpi = 300, width = 8, height = 5)
+    }
+    
+  }
+}
+
+```
+
+# Thermal Cycling
+
+```{r}
+
+df_summary
+
+
+```
+
+
+
+
+

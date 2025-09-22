@@ -1,0 +1,177 @@
+---
+title: "Tester Comparison"
+author: "Brian Pile"
+format: html
+editor_options: 
+  chunk_output_type: console
+---
+
+```{r}
+
+suppressPackageStartupMessages(library(tidyverse))
+library(here)
+theme_set(theme_bw())
+
+```
+
+```{r}
+#| label: load-liv
+
+# manual tester
+df_liv_manual = data.table::fread(file = here("data/processed/ELS manual test - combined liv data.csv")) |> 
+  as_tibble()
+
+# auto tester
+data_dir = "/Users/brianpile/POET Technologies Dropbox/Brian Pile/NSM ELS test/auto test/20250917 raw data"
+
+file_list = list.files(
+  path = data_dir,
+  pattern = "^els\\d{4}_EVB\\d+_CH8_Chip[^_]+,[^_]+_[^_]+_\\d+[.]csv",
+  recursive = TRUE,
+  full.names = TRUE
+)
+
+df0 = file_list |> 
+  set_names() |> 
+  map(\(x) data.table::fread(file = x)) |> 
+  list_rbind(names_to = "fullpath") |> 
+  as_tibble() |> 
+  mutate(fname = basename(fullpath)) |> 
+  select(-contains("OSA"), -fullpath) |>
+  print()
+
+
+df_liv_auto = df0 |> pivot_longer(
+  cols = !fname,
+  names_to = c("ch", ".value"),
+  names_pattern = "^ch(\\d)_(.+)$",
+  cols_vary = "slowest"
+) |> 
+  select(-MonCur, -Pow_db, -TEC_C) |> 
+  mutate(
+    unique_id = str_extract(fname, "_(\\d+)[.]csv$", group = 1),
+    tester_id = str_extract(fname, "_(EVB\\d+)_", group = 1),
+    els_id = str_extract(fname, "(els\\d+)_", group = 1) |> toupper(),
+    .after = fname
+  ) |> 
+  rename(
+    current = Cur_mA,
+    power = mW,
+    voltage = Vol_V,
+    mpd_current = MPD_uW
+  ) |> 
+  mutate(
+    current = current * 1e-3,
+    power = power * 1e-3,
+    mpd_current = mpd_current * 1e-6
+  ) |> 
+  drop_na(current)
+
+rm(df0)
+  
+```
+
+
+
+
+
+
+```
+
+
+
+```{r}
+#| label: load-auto-osa-data
+
+auto_osa_files = list.files(
+  path = here("/Users/brianpile/POET Technologies Dropbox/Brian Pile/NSM ELS test/auto test/20250917 raw data/20250917"),
+  pattern = "[.]csv$",
+  full.names = TRUE
+)
+
+df_osa_auto = auto_osa_files |> 
+  set_names() |> 
+  map(
+    \(x) data.table::fread(x, skip = 39, header = FALSE)
+  ) |> 
+  list_rbind(names_to = "fullpath") |>
+  mutate(
+    fname = basename(fullpath),
+    .after = fullpath
+  ) |> 
+  as_tibble() |> 
+  select(-fullpath) |> 
+  rename(wavelength = V1, power = V2) |> 
+  mutate(
+    els_id = str_extract(fname, pattern = "els\\d{4}") |> toupper(),
+    ch = str_extract(fname, pattern = "CH(\\d)") |> parse_number(),
+    If = str_extract(fname, "_(\\d{3})mA", group = 1) |> parse_number(),
+    .after = fname
+  ) |> 
+  mutate(
+    els_num = parse_number(els_id) , .after = els_id
+  ) |> 
+  mutate(oe_position = (ch-1) %/% 4 + 1, .after = els_num) |> 
+  mutate(tester = "auto") |> 
+  print()
+
+```
+
+
+```{r}
+#| label: load-osa-manual
+
+df_osa_manual0 = data.table::fread(file = here("data", "processed", "ELS manual test - combined osa data.csv"))
+df_osa_manual = df_osa_manual0 |> 
+  filter(
+    els_id == "ELS0002",
+    test_id == "Verify",
+    If >= 300
+  ) |> 
+  mutate(tester = "manual")
+
+```
+
+```{r}
+
+df_osa = bind_rows(df_osa_auto, df_osa_manual)
+
+```
+
+```{r}
+
+df_osa |> 
+  ggplot(aes(x = wavelength, y = power, color = tester)) +
+  geom_path() +
+  facet_grid(ch ~ If) +
+  labs(
+    title = "ELS0002 optical spectra, 50C",
+    subtitle = "panels by bias current and channel"
+  )
+
+```
+
+
+
+
+
+
+
+
+
+# OSA
+
+
+```{r}
+
+df_osa |> 
+  ggplot(aes(x = wavelength, y = power, color = tester)) +
+  geom_path() +
+  facet_wrap(ch ~ If) +
+  labs(
+    title = "ELS0002 optical spectra, 50C",
+    subtitle = "panels by bias current and channel"
+  )
+
+```
+

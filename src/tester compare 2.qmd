@@ -1,0 +1,126 @@
+---
+title: "Tester Comparison"
+author: "Brian Pile"
+format: html
+editor_options: 
+  chunk_output_type: console
+---
+
+```{r}
+
+suppressPackageStartupMessages(library(tidyverse))
+library(here)
+theme_set(theme_bw())
+
+```
+
+```{r}
+#| label: load-liv
+
+# manual tester
+df_liv_manual = data.table::fread(file = here("data/processed/ELS manual test - combined liv data.csv")) |> 
+  as_tibble() |> 
+  mutate(
+    tester_id = "manual"
+  ) |> 
+  filter(
+    els_id == "ELS0004",
+    test_id == "Verify"
+  ) |> 
+  filter(
+    .by = c(els_id, ch),
+    timestamp == max(timestamp)
+  )
+
+# auto tester
+data_dir = "/Users/brianpile/POET Technologies Dropbox/Brian Pile/NSM ELS test/auto test/20250917 raw data"
+
+file_list = list.files(
+  path = data_dir,
+  pattern = "^els\\d{4}_EVB\\d+_CH8_Chip[^_]+,[^_]+_[^_]+_\\d+[.]csv",
+  recursive = TRUE,
+  full.names = TRUE
+)
+
+df0 = file_list |> 
+  set_names() |> 
+  map(\(x) data.table::fread(file = x)) |> 
+  list_rbind(names_to = "fullpath") |> 
+  as_tibble() |> 
+  mutate(fname = basename(fullpath)) |> 
+  select(-contains("OSA"), -fullpath) |>
+  print()
+
+df_liv_auto = df0 |> pivot_longer(
+  cols = !fname,
+  names_to = c("ch", ".value"),
+  names_pattern = "^ch(\\d)_(.+)$",
+  cols_vary = "slowest"
+) |> 
+  select(-MonCur, -Pow_db, -TEC_C) |> 
+  mutate(
+    unique_id = str_extract(fname, "_(\\d+)[.]csv$", group = 1),
+    tester_id = str_extract(fname, "_(EVB\\d+)_", group = 1),
+    els_id = str_extract(fname, "(els\\d+)_", group = 1) |> toupper(),
+    .after = fname
+  ) |> 
+  rename(
+    current = Cur_mA,
+    power = mW,
+    voltage = Vol_V,
+    mpd_current = MPD_uW
+  ) |> 
+  mutate(
+    current = current * 1e-3,
+    power = power * 1e-3,
+    mpd_current = mpd_current * 1e-6,
+    ch = as.numeric(ch)
+  ) |> 
+  drop_na(current)
+
+df_liv = bind_rows(df_liv_manual, df_liv_auto)
+
+rm(df0)
+  
+```
+
+```{r}
+# df_liv = df_liv |> 
+#   filter(
+#     case_when(
+#       tester_id == "manual" ~ test_id == "Verify",
+#       # .default = test_id != "xxx"
+#     )
+#   )
+```
+
+
+## check power ratio
+
+```{r}
+
+```
+
+
+
+
+
+# LI curves
+
+```{r}
+
+df_liv |> 
+  ggplot(aes(x = current/1e-3, y = power/1e-3, color = paste(sep = "-", unique_id, tester_id))) +
+  geom_path() +
+  facet_wrap(els_id ~ ch, nrow = 2) +
+  labs(
+    title = "LI curves, 50C",
+    subtitle = "panels by ELS ID and channel",
+    color = NULL,
+    x = "Current (mA)",
+    y = "Power (mW)"
+  )
+
+```
+
+
