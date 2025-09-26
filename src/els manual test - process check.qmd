@@ -19,12 +19,13 @@ suppressPackageStartupMessages(library(tidyverse))
 library(here)
 library(devparext)
 library(openxlsx)
-source(here("src", "combine_raw_liv_csv.r"))
+source(here("src", "combine_raw_csv.r"))
+source(here("src", "judge_spec_compliance.r"))
 theme_set(theme_bw())
 
 # load ELS specs for manual tester
 df_spec = readxl::read_xlsx(
-  path = "/Users/brianpile/POET Technologies Dropbox/Brian Pile/Product Engineering/NPD/Engineering Documentation/ELS/Celestial/NPD Phase Progress/Beta/Specification/ELS test specification table v0.xlsx",
+  path = here("doc", "ELS test specification table v0.xlsx"),
   sheet = "spec"
   )
 
@@ -46,7 +47,12 @@ df_wl = tribble(
 combined_liv_path = here("data", "processed", "ELS manual test - combined liv data.csv")
 if (fs::file_exists(combined_liv_path)) {
   message("Loading combined LIV csv data file!!!")
-  df_liv = data.table::fread(file = combined_liv_path)
+  df_liv = data.table::fread(file = combined_liv_path) |>
+    as_tibble() |> 
+    mutate(
+      test_id = as.factor(test_id),
+      test_id = fct_relevel(test_id, "UVcure", "OvenRamp", "TC10", "FinalTest")
+    )
 } else {
   message("Combined LIV data file doesn't exist!!! Combining files and saving to big csv file now!!!")
   liv_dir = here("..", "manual test", "LIV")
@@ -54,170 +60,19 @@ if (fs::file_exists(combined_liv_path)) {
 }
 
 # load raw OSA data ----
-
-
-```
-
-
-
-```{r}
-#| label: load-liv-data
-
-path_liv = here("data", "processed", "ELS manual test - combined liv data.csv")
-if (file.exists(path_liv)) {
-  
-  message("Loading combined LIV data from csv file")
-  
-  df_liv = data.table::fread(file = path_liv) |>
+combined_osa_path = here("data", "processed", "ELS manual test - combined osa data.csv")
+if (fs::file_exists(combined_osa_path)) {
+  message("Loading combined OSA csv data file!!!")
+  df_osa = data.table::fread(file = combined_osa_path) |>
     as_tibble() |> 
     mutate(
       test_id = as.factor(test_id),
       test_id = fct_relevel(test_id, "UVcure", "OvenRamp", "TC10", "FinalTest")
     )
-  
 } else {
-  
-  message("Combined LIV doesn't exist!! Loading raw csv files and creating combined LIV csv file now!!!")
-  
-  liv_files = list.files(
-    path = here("..", "manual test", "LIV"),
-    pattern = "-LIV[.]csv",
-    full.names = TRUE
-  )
-  
-  df_liv0 = liv_files |> 
-    set_names() |> 
-    map(\(x) data.table::fread(x)) |> 
-    list_rbind(names_to = "fullpath") |> 
-    as_tibble()
-  
-  df_liv = df_liv0 |> 
-    rename(
-      current = `current[mA]`,
-      power = `power[mW]`,
-      voltage = `voltage[V]`,
-      mpd_current = `mpd_current[mA]`
-    ) |> 
-    mutate(
-      current = current * 1e-3,
-      power = power * 1e-3,
-      mpd_current = mpd_current * 1e-3
-    ) |> 
-    mutate(
-      fname = basename(fullpath),
-      .after = fullpath
-    ) |>
-    separate_wider_regex(
-      cols = fname,
-      patterns = c(
-        els_id = "[^-]+", "-",
-        ch = "[^-]+", "-",
-        temperature = "[^-]+", "-",
-        timestamp = "\\d{4}-\\d{2}-\\d{2}_\\d{2}-\\d{2}-\\d{2}", "-",
-        test_id = "[^-]+", "-LIV[.]csv$"
-      ),
-      too_few = "error",
-      cols_remove = FALSE
-    ) |> 
-    relocate(fname, .before = els_id) |>
-    mutate(els_num = parse_number(els_id), .after = els_id) |> 
-    mutate(ch = parse_number(ch)) |>
-    mutate(ch_oe = (ch-1) %% 4 + 1, .after = ch) |> 
-    mutate(oe_position = (ch-1) %/% 4 + 1, .after = els_num) |> 
-    select(-fullpath)
-  
-  
-  # adjust ELS channel numbering for pre production builds that use CH0-CH3
-  ELS_NUM_START_PRODUCTION = 20
-  df_liv = df_liv |> 
-    mutate(ch_oe = if_else(els_num <= ELS_NUM_START_PRODUCTION, ch_oe - 1, ch_oe, NA)) |>
-    mutate(dut_id = paste(sep = "-", els_id, ch), .after = els_num)
-  
-  # convert test_id to factor, for sorting properly in sequence
-  df_liv = df_liv |> 
-    mutate(
-      test_id = as.factor(test_id),
-      test_id = fct_relevel(test_id, "UVcure", "OvenRamp", "TC10", "FinalTest")
-    )
-  
-  data.table::fwrite(df_liv, file = path_liv)
-  rm(df_liv0)
-  
-}
-
-```
-
-```{r}
-#| label: load-osa-data
-
-path_osa = here("data", "processed", "ELS manual test - combined osa data.csv")
-if (file.exists(path_osa)) {
-  
-  message("Loading combined OSA data from csv file")
-  df_osa = data.table::fread(file = path_osa) |> as_tibble()
-  
-} else {
-  
-  message("Combined OSA doesn't exist!! Loading raw csv files and creating combined OSA csv file now!!!")
-  
-  osa_files = list.files(
-    path = here("..", "manual test", "OSA"),
-    pattern = "-OSA[.]csv",
-    full.names = TRUE
-  )
-  
-  df_osa0 = osa_files |> 
-    set_names() |> 
-    map(\(x) data.table::fread(x)) |> 
-    list_rbind(names_to = "fullpath") |> 
-    as_tibble()
-  
-  df_osa = df_osa0 |> 
-    mutate(
-      fname = basename(fullpath), .after = fullpath,
-    ) |> 
-    rename(
-      wavelength = `wavelength[nm]`,
-      power = `power[dBm]`
-    ) |> 
-    separate_wider_regex(
-      cols = fname,
-      patterns = c(
-        els_id = "^ELS\\d{4}", "-",
-        ch = "CH\\d", "-",
-        temperature = "\\d{2}C", "-",
-        If = "\\d{3}", "mA-",
-        timestamp = "\\d{4}-\\d{2}-\\d{2}_\\d{2}-\\d{2}-\\d{2}", "-",
-        test_id = "[^-]+", "-OSA[.]csv"
-      ),
-      too_few = "error"
-    ) |> 
-    mutate(els_num = parse_number(els_id), .after = els_id) |> 
-    mutate(ch = parse_number(ch)) |> 
-    mutate(ch_oe = (ch-1) %% 4 + 1, .after = ch) |> 
-    mutate(oe_position = (ch-1) %/% 4 + 1, .after = els_num) |> 
-    select(-fullpath)
-  
-  
-  # adjust ELS channel numbering for pre production builds that use CH0-CH3
-  ELS_NUM_START_PRODUCTION = 20
-  df_osa = df_osa |> 
-    mutate(ch_oe = if_else(els_num <= ELS_NUM_START_PRODUCTION, ch_oe - 1, ch_oe, NA)) |> 
-    mutate(dut_id = paste(sep = "-", els_id, ch), .after = els_num)
-  
-  # convert test_id to factor
-  df_osa = df_osa |> 
-    mutate(
-      test_id = as.factor(test_id),
-      test_id = fct_relevel(test_id, "UVcure", "OvenRamp", "TC10", "FinalTest")
-    )
-  
-  # join WL spec
-  df_osa = left_join(df_osa, df_wl) |> 
-    relocate(Lpspec, .after = ch_oe)
-  
-  data.table::fwrite(df_osa, file = path_osa)
-  rm(df_osa0)
+  message("Combined OSA data file doesn't exist!!! Combining files and saving to big csv file now!!!")
+  osa_dir = here("..", "manual test", "OSA")
+  df_osa = combine_raw_osa_csv(raw_dir = osa_dir, output_path = combined_osa_path)
 }
 
 ```
@@ -256,7 +111,9 @@ df_summary_liv = df_liv |>
     Ix_vec = Ixvec,
     Pop_vec = Popvec,
     Ik1 = Ik1,
-    Ik2 = Ik2
+    Ik2 = Ik2,
+    n1_smooth = 3,
+    n2_smooth = 3
   ) |> 
   ungroup() |> 
   mutate(KINK = abs(KINK))
@@ -280,7 +137,7 @@ df_summary_mpd = df_summary_mpd_long |>
 df_summary_liv = full_join(df_summary_liv, df_summary_mpd)
 
 
-## OSA ----
+# OSA ----
 df_summary_osa = df_osa |> 
   group_by(across(-c(wavelength, power))) |> 
   summarize(
@@ -312,7 +169,7 @@ df_summary_osa_wide = df_summary_osa |>
   )
 
 ## full summary
-df_summary = left_join(
+df_summary = full_join(
   x = df_summary_liv,
   y = df_summary_osa_wide,
   by = join_by(els_id, els_num, oe_position, ch, ch_oe, dut_id, test_id, temperature),
@@ -341,57 +198,85 @@ df_summary = df_summary |>
 
 ```{r}
 
-# METHOD3 pivot methed improved chat gpt helped... ----
-# If you haven't already defined these:
-cond_true    <- TRUE
-cond_false   <- FALSE
-cond_missing <- FALSE
+df_summary_final = judge_spec_compliance(df_summary, df_spec)
 
-# Ensure df_spec has one row per symbol (keep the first if there are duplicates)
-df_spec_clean = df_spec %>%
-  distinct(symbol, .keep_all = TRUE)
+```
 
-df_summary_pf = df_summary |> 
-  select(els_id, ch, test_id, timestamp_liv, df_spec_clean$symbol) |> 
-  # Gather only the measurement columns that also appear as symbols in df_spec
-  pivot_longer(
-    cols = any_of(df_spec_clean$symbol),
-    names_to = "symbol",
-    values_to = "value"
-  ) |> 
-  # Bring in LSL/USL once
-  left_join(df_spec_clean |> select(symbol, LSL, USL), by = "symbol") |> 
-  # Compute pass/fail per row with your cond_* values
-  mutate(
-    pf_value = if_else(
-      condition = between(value, LSL, USL),
-      true      = cond_true,
-      false     = cond_false,
-      missing   = cond_missing
-    ),
-    pf_col = paste0("pf_", symbol)
-  ) |>
-  # Keep the original data + the computed pf flags, then go wide
-  select(-LSL, -USL, -symbol, -value) |> 
-  pivot_wider(
-    names_from  = pf_col,
-    values_from = pf_value
-  )
 
-df_summary_final = left_join(df_summary, df_summary_pf) |> 
-  mutate(
-    pf_final = if_all(
-      .cols = starts_with("pf_"),
-      .fns = \(x) x == TRUE
-    )
-  )
+
+
+
+```{r}
+
+# # values to assign for conditional results
+# cond_true    = TRUE
+# cond_false   = FALSE
+# cond_missing = NA
+# 
+# # ensure df_spec has one row per symbol (keep the first if there are duplicates)
+# df_spec_clean = df_spec %>%
+#   distinct(symbol, .keep_all = TRUE)
+# 
+# # calculate pass/fail results
+# df_summary_pf = df_summary |> 
+#   # select enough columns for a unique ID, and the columns to judge
+#   select(els_id, ch, test_id, timestamp_liv, df_spec_clean$symbol) |>
+#   
+#   # pivot longer only the measurement columns that also appear as symbols in df_spec
+#   pivot_longer(
+#     cols = any_of(df_spec_clean$symbol),
+#     names_to = "symbol",
+#     values_to = "value"
+#   ) |> 
+#   
+#   # join the spec limits for each parameter symbol
+#   left_join(df_spec_clean |> select(symbol, LSL, USL), by = "symbol") |> 
+#   
+#   # compute pass/fail per row by assigning the cond_* values
+#   mutate(
+#     pf_value = if_else(
+#       condition = between(value, LSL, USL),
+#       true      = cond_true,
+#       false     = cond_false,
+#       missing   = cond_missing
+#     ),
+#     pf_col = paste0("pf_", symbol)
+#   ) |>
+#   
+#   # keep the unique ID columns and pf_value and pf_col, then pivot wider
+#   select(-LSL, -USL, -symbol, -value) |> 
+#   pivot_wider(
+#     names_from  = pf_col,
+#     values_from = pf_value
+#   ) |> 
+#   replace_na(list(pf_Ith1d = FALSE, pf_Iop1 = FALSE))
+#   
+# 
+# # join the pass fail columns onto the summary data
+# not_final_test_params = c("pf_Ith1d", "pf_Iop1", "pf_Pf4", "pf_Vf4", "pf_KINK", "pf_Idark", "pf_Ipd4", "pf_dPf4_pct")
+# df_summary_final = left_join(df_summary, df_summary_pf, by = join_by(els_id, ch, timestamp_liv, test_id)) |> 
+#   mutate(
+#     pf_final = case_when(
+#       test_id == "FinalTest" ~
+#         if_all(
+#           .cols = starts_with("pf_"),
+#           .fns = \(x) x == TRUE
+#         ),
+#       .default =
+#         if_all(
+#           .cols = any_of(not_final_test_params),
+#           .fns = \(x) x == TRUE
+#         )
+#     )
+#   )
 
 
 # output excel file with conditional formatting
-if (!fs::file_exists(here("data", "output", "summary_testing_formatting.xlsx"))) {
+summary_output_path = here("data", "output", "ELS summary data.xlsx")
+# if (!fs::file_exists(summary_output_path)) {
   
-  data_rows = 2:(nrow(df_summary_pf)+1)
-  pf_cols = 124:133
+  data_rows = 2:(nrow(df_summary_final)+1)
+  pf_cols = 124:135
   wb = createWorkbook()
   addWorksheet(wb, "summary data")
   writeData(wb, "summary data", df_summary_final)
@@ -407,73 +292,72 @@ if (!fs::file_exists(here("data", "output", "summary_testing_formatting.xlsx")))
     cols = pf_cols, rows = data_rows,
     rule = "FALSE", type = "contains", style = fail_style
   )
-  freezePane(wb, "summary data", firstActiveRow = 2, firstActiveCol = 10)
-  addFilter(wb, "summary data", row = 1, cols = 1:ncol(df_summary_pf))
-  saveWorkbook(wb, here("data", "output", "summary_testing_formatting.xlsx"), overwrite = TRUE)
+  freezePane(wb, "summary data", firstActiveRow = 2, firstActiveCol = 11)
+  addFilter(wb, "summary data", row = 1, cols = 1:ncol(df_summary_final))
+  saveWorkbook(wb, summary_output_path, overwrite = TRUE)
   
-}
+# }
+
+
+```
+
+```{r}
+
+# # values to assign for conditional results
+# cond_true    <- TRUE
+# cond_false   <- FALSE
+# cond_missing <- TRUE
+# 
+# # ensure df_spec has one row per symbol (keep the first if there are duplicates)
+# df_spec_clean = df_spec %>%
+#   distinct(symbol, .keep_all = TRUE)
+# 
+# # calculate pass/fail results
+# df_summary_pf = df_summary |> 
+#   # select enough columns for a unique ID, and the columns to judge
+#   select(els_id, ch, test_id, timestamp_liv, df_spec_clean$symbol) |>
+#   
+#   # pivot longer only the measurement columns that also appear as symbols in df_spec
+#   pivot_longer(
+#     cols = any_of(df_spec_clean$symbol),
+#     names_to = "symbol",
+#     values_to = "value"
+#   ) |>
+#   
+#   # join the spec limits for each parameter symbol
+#   left_join(df_spec_clean |> select(symbol, LSL, USL), by = "symbol") |>
+#   
+#   # compute pass/fail per row by assigning the cond_* values
+#   mutate(
+#     pf_value = if_else(
+#       condition = between(value, LSL, USL),
+#       true      = cond_true,
+#       false     = cond_false,
+#       missing   = cond_missing
+#     ),
+#     pf_col = paste0("pf_", symbol)
+#   ) |>
+#   
+#   # Keep the original data + the computed pf flags, then pivot wider
+#   select(-LSL, -USL, -symbol, -value) |> 
+#   pivot_wider(
+#     names_from  = pf_col,
+#     values_from = pf_value
+#   )
+# 
+# df_summary_final = left_join(df_summary, df_summary_pf) |> 
+#   mutate(
+#     pf_final = if_all(
+#       .cols = starts_with("pf_"),
+#       .fns = \(x) x == TRUE
+#     )
+#   )
+
+
+
 ```
 
 # In-Process Tracking
-
-```{r}
-#| label: li-curves-process
-
-df_liv |> 
-  filter(
-    els_num |> between(5, 10),
-    test_id %in% c("UVcure", "OvenRamp", "TC10", "FinalTest"),
-  ) |> 
-  ggplot(aes(x = current /1e-3, y = power /1e-3, color = test_id)) +
-  geom_path() +
-  annotate(geom = "rect", xmin = 400, xmax = 5000, ymin = -100, ymax = 50,
-           fill = "gray90", color = "gray40", alpha = 0.5) +
-  coord_cartesian(xlim = c(0, 500), ylim = c(0, 100)) +
-  scale_y_continuous(breaks = seq(0, 200, 20)) +
-  # scale_color_manual(values = c("blue", "magenta"), labels = c("op1", "op2")) +
-  facet_grid(els_id ~ ch) +
-  labs(
-    title = "L-I curves, 50C",
-    # subtitle = "compare test by POET (op1) and NSM (op2) engineers",
-    x = "Current (mA)",
-    y = "Power (mW)"
-  ) +
-  theme(
-    axis.text.x = element_text(angle = -90),
-    legend.position = "right"
-  )
-
-```
-
-```{r}
-#| label: mpd-curves-process
-
-df_liv |> 
-  filter(
-    test_id %in% c("UVcure", "OvenRamp", "TC10", "FinalTest")
-  ) |> 
-  # mutate(test_id = str_remove(test_id, "NSM_setup_")) |> 
-  ggplot(aes(x = current /1e-3, y = mpd_current, color = test_id)) +
-  geom_path() +
-  # annotate(geom = "rect", xmin = 400, xmax = 5000, ymin = -100, ymax = 50,
-  #          fill = "gray90", color = "gray40", alpha = 0.5) +
-  # coord_cartesian(xlim = c(0, 500), ylim = c(0, 100)) +
-  # scale_y_continuous(breaks = seq(0, 200, 20)) +
-  # scale_color_manual(values = c("blue", "magenta"), labels = c("op1", "op2")) +
-  facet_grid(els_id ~ ch) +
-  labs(
-    title = "Impd-I curves, 50C",
-    # subtitle = "compare test by POET (op1) and NSM (op2) engineers",
-    x = "LD Current (mA)",
-    y = "MPD Current (mA)"
-  ) +
-  theme(
-    axis.text.x = element_text(angle = -90),
-    legend.position = "right"
-  )
-  
-```
-
 
 ```{r}
 #| label: delta-power-pct
@@ -481,14 +365,15 @@ df_liv |>
 
 df_summary |> 
   filter(
-    els_num |> between(11, 20),
+    # els_num |> between(11, 20),
+    str_detect(els_id, "ELSMB"),
     Pf4 > 1
   ) |> 
   ggplot(aes(x = test_id, y = dPf4_pct, group = dut_id, color = as.character(ch))) +
   geom_line() +
   geom_point() +
   geom_hline(yintercept = c(-10, 10)) +
-  coord_cartesian(ylim = c(-100, 20)) +
+  coord_cartesian(ylim = c(-20, 20)) +
   facet_wrap(~ els_id) +
   theme(
     axis.text.x = element_text(angle = -90)
@@ -536,7 +421,7 @@ for (this_els in els_list) {
     geom_path() +
     annotate(geom = "rect", xmin = 400, xmax = 5000, ymin = -100, ymax = 50,
              fill = "gray90", color = "gray40", alpha = 0.5) +
-    coord_cartesian(xlim = c(0, 500), ylim = c(0, 100)) +
+    coord_cartesian(xlim = c(000, 500), ylim = c(000, 100)) +
     facet_wrap(~ ch, nrow = 2) +
     labs(
       title = str_glue("{this_els} LI curves, 50C"),
@@ -547,9 +432,9 @@ for (this_els in els_list) {
   
   print(p)
   this_fname = here("plots", str_glue("LI curves {this_els}.png"))
-  if (!fs::file_exists(this_fname)){
+  # if (!fs::file_exists(this_fname)){
     ggsave(filename = this_fname, dpi = 300, width = 8, height = 5)
-  }
+  # }
 }
 
 ```
@@ -583,9 +468,9 @@ for (this_els in els_list) {
   
   print(p)
   this_fname = here("plots", str_glue("dLdI curves {this_els}.png"))
-  if (!fs::file_exists(this_fname)){
+  # if (!fs::file_exists(this_fname)){
     ggsave(filename = this_fname, dpi = 300, width = 8, height = 5)
-  }
+  # }
 }
 
 ```
@@ -612,9 +497,9 @@ for (this_els in els_list) {
   
   print(p)
   this_fname = here("plots", str_glue("dLdI curves {this_els}.png"))
-  if (!fs::file_exists(this_fname)){
+  # if (!fs::file_exists(this_fname)){
     ggsave(filename = this_fname, dpi = 300, width = 8, height = 5)
-  }
+  # }
 }
 
 ```
@@ -641,9 +526,9 @@ for (this_els in els_list) {
   
   print(p)
   this_fname = here("plots", str_glue("MPD curves {this_els}.png"))
-  if (!fs::file_exists(this_fname)){
+  # if (!fs::file_exists(this_fname)){
     ggsave(filename = this_fname, dpi = 300, width = 8, height = 5)
-  }
+  # }
 }
 
 ```
@@ -683,9 +568,9 @@ for (this_els in els_list) {
     
     print(p)
     this_fname = here("plots", str_glue("Spectra by oe {this_els}.png"))
-    if (!fs::file_exists(this_fname)){
+    # if (!fs::file_exists(this_fname)){
       ggsave(filename = this_fname, dpi = 300, width = 8, height = 5)
-    }
+    # }
   }
 }
 
@@ -717,7 +602,7 @@ for (this_els in els_list) {
     p = df_temp |> 
       ggplot(aes(x = wavelength - Lpspec, y = power, color = as.character(If))) +
       geom_path() +
-      coord_cartesian(xlim = c(-3, 3), ylim = c(-80, 20)) +
+      coord_cartesian(xlim = c(-4, 4), ylim = c(-80, 20)) +
       facet_wrap(~ ch, nrow = 2) +
       scale_color_manual(values = rev(rainbow(9))) +
       labs(
@@ -730,9 +615,9 @@ for (this_els in els_list) {
     
     print(p)
     this_fname = here("plots", str_glue("Spectra by channel {this_els}.png"))
-    if (!fs::file_exists(this_fname)){
+    # if (!fs::file_exists(this_fname)){
       ggsave(filename = this_fname, dpi = 300, width = 8, height = 5)
-    }
+    # }
     
   }
 }
@@ -757,7 +642,7 @@ for (this_els in els_list) {
     
     p = df_summary_osa |> 
       filter(els_id == this_els) |> 
-      ggplot(aes(x = If, y = Lprel, color = test_id)) +
+      ggplot(aes(x = If, y = Lprel, color = test_id, group = test_id)) +
       geom_line() +
       geom_point() +
       geom_hline(yintercept = c(-2, 2)) +
@@ -768,13 +653,16 @@ for (this_els in els_list) {
         subtitle = "panels by els channel",
         x = "Current (mA)",
         y = "Rel Lp (nm)"
+      ) + 
+      theme(
+        axis.text.x = element_text(angle = -90)
       )
     
     print(p)
     this_fname = here("plots", str_glue("Peak WL {this_els}.png"))
-    if (!fs::file_exists(this_fname)){
+    # if (!fs::file_exists(this_fname)){
       ggsave(filename = this_fname, dpi = 300, width = 8, height = 5)
-    }
+    # }
   }
 }
 
@@ -799,7 +687,7 @@ for (this_els in els_list) {
     
     p = df_summary_osa |> 
       filter(els_id == this_els) |> 
-      ggplot(aes(x = If, y = SMSR, color = test_id)) +
+      ggplot(aes(x = If, y = SMSR, color = test_id, group = test_id)) +
       geom_line() +
       geom_point() +
       geom_hline(yintercept = c(35)) +
@@ -810,14 +698,16 @@ for (this_els in els_list) {
         subtitle = "panels by els channel",
         x = "Current (mA)",
         y = "SMSR (dB)"
-        
+      ) + 
+      theme(
+        axis.text.x = element_text(angle = -90)
       )
     
     print(p)
     this_fname = here("plots", str_glue("SMSR {this_els}.png"))
-    if (!fs::file_exists(this_fname)){
+    # if (!fs::file_exists(this_fname)){
       ggsave(filename = this_fname, dpi = 300, width = 8, height = 5)
-    }
+    # }
     
   }
 }
@@ -843,38 +733,34 @@ for (this_els in els_list) {
     
     p = df_summary_osa |> 
       filter(els_id == this_els) |> 
-      ggplot(aes(x = If, y = BW20dB, color = test_id)) +
+      ggplot(aes(x = If, y = BW20dB, color = test_id, group = test_id)) +
       geom_line(na.rm = TRUE) +
       geom_point(na.rm = TRUE) +
       geom_hline(yintercept = c(0.15)) +
-      coord_cartesian(ylim = c(0, 0.2)) +
+      coord_cartesian(ylim = c(0, 1.0)) +
       facet_wrap(~ ch, nrow = 2) +
       labs(
         title = str_glue("{this_els} BW20dB, 400mA, 50C"),
         subtitle = "panels by els channel",
         x = "Current (mA)",
         y = "BW20dB (nm)"
+      ) + 
+      theme(
+        axis.text.x = element_text(angle = -90)
       )
     
     print(p)
     this_fname = here("plots", str_glue("BW20dB {this_els}.png"))
-    if (!fs::file_exists(this_fname)){
+    # if (!fs::file_exists(this_fname)){
       ggsave(filename = this_fname, dpi = 300, width = 8, height = 5)
-    }
+    # }
     
   }
 }
 
 ```
 
-# Thermal Cycling
 
-```{r}
-
-df_summary
-
-
-```
 
 
 

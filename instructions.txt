@@ -1,0 +1,50 @@
+ELS test analysis instructions
+Brian Pile
+
+Revision History
+
+2025-09-26
+Initial version.
+
+
+Instructions
+
+Install Software
+
+
+1. Install R
+
+https://cran.rstudio.com/
+
+2. Install RStudio
+
+https://posit.co/download/rstudio-desktop/
+
+3. Install Brian's custom device parameter extraction package named 'devparext'. Paste the following command into the console and press ENTER, one by one.
+
+
+Install 'devtools' package so that packages can be installed from GitHub
+
+> install.packages("devtools")
+
+
+Install devparext package from GitHub
+
+> devtools::install_github("BrianPile/devparext")
+
+
+
+Run Analysis
+
+1. Open the R project file inside the 'ELS test analysis' project directory
+2. Open the 'ELS test analysis.Rproj' R project file
+3. If you need to install packages, follow the prompt at the top of the editor to install packages
+4. At the top of the editor, select the RUN tab and then select RUN ALL. This will run all the code in the script and will generate
+
+	1. Plots of raw data for each ELS which are viewable inline in the editor, and are also saved to png files in the /plots folder
+
+	2. Creates the ELS summary data.xlsx file in the /data/output folder. This file has the extracted parameter values and pass/fail results for the specification checking. The final column contains the overall pass/fail result.
+
+
+
+
