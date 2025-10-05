@@ -11,9 +11,9 @@ embed-resources: true
 
 ```{r}
 #| label: setup
+#| 
 
-# TODO: change wavelength spec to relative one, with LSL = -2nm and USL = 2nm
-# TODO: add KINK spec?
+# TODO: calculate channel wavelength spacing, and apply P/F test
 
 suppressPackageStartupMessages(library(tidyverse))
 library(here)
@@ -26,7 +26,7 @@ theme_set(theme_bw())
 # load ELS specs for manual tester
 df_spec = readxl::read_xlsx(
   path = here("doc", "ELS test specification table v0.xlsx"),
-  sheet = "spec"
+  sheet = "manual tester spec"
   )
 
 # wavelength targets
@@ -48,7 +48,7 @@ combined_liv_path = here("data", "processed", "ELS manual test - combined liv da
 if (fs::file_exists(combined_liv_path)) {
   message("Loading combined LIV csv data file!!!")
   df_liv = data.table::fread(file = combined_liv_path) |>
-    as_tibble() |> 
+    as_tibble() |>
     mutate(
       test_id = as.factor(test_id),
       test_id = fct_relevel(test_id, "UVcure", "OvenRamp", "TC10", "FinalTest")
@@ -64,7 +64,7 @@ combined_osa_path = here("data", "processed", "ELS manual test - combined osa da
 if (fs::file_exists(combined_osa_path)) {
   message("Loading combined OSA csv data file!!!")
   df_osa = data.table::fread(file = combined_osa_path) |>
-    as_tibble() |> 
+    as_tibble() |>
     mutate(
       test_id = as.factor(test_id),
       test_id = fct_relevel(test_id, "UVcure", "OvenRamp", "TC10", "FinalTest")
@@ -79,6 +79,7 @@ if (fs::file_exists(combined_osa_path)) {
 
 ```{r}
 #| label: data-filtering
+#| 
 
 df_liv = df_liv |>
   filter(
@@ -205,72 +206,7 @@ df_summary_final = judge_spec_compliance(df_summary, df_spec)
 
 
 
-
 ```{r}
-
-# # values to assign for conditional results
-# cond_true    = TRUE
-# cond_false   = FALSE
-# cond_missing = NA
-# 
-# # ensure df_spec has one row per symbol (keep the first if there are duplicates)
-# df_spec_clean = df_spec %>%
-#   distinct(symbol, .keep_all = TRUE)
-# 
-# # calculate pass/fail results
-# df_summary_pf = df_summary |> 
-#   # select enough columns for a unique ID, and the columns to judge
-#   select(els_id, ch, test_id, timestamp_liv, df_spec_clean$symbol) |>
-#   
-#   # pivot longer only the measurement columns that also appear as symbols in df_spec
-#   pivot_longer(
-#     cols = any_of(df_spec_clean$symbol),
-#     names_to = "symbol",
-#     values_to = "value"
-#   ) |> 
-#   
-#   # join the spec limits for each parameter symbol
-#   left_join(df_spec_clean |> select(symbol, LSL, USL), by = "symbol") |> 
-#   
-#   # compute pass/fail per row by assigning the cond_* values
-#   mutate(
-#     pf_value = if_else(
-#       condition = between(value, LSL, USL),
-#       true      = cond_true,
-#       false     = cond_false,
-#       missing   = cond_missing
-#     ),
-#     pf_col = paste0("pf_", symbol)
-#   ) |>
-#   
-#   # keep the unique ID columns and pf_value and pf_col, then pivot wider
-#   select(-LSL, -USL, -symbol, -value) |> 
-#   pivot_wider(
-#     names_from  = pf_col,
-#     values_from = pf_value
-#   ) |> 
-#   replace_na(list(pf_Ith1d = FALSE, pf_Iop1 = FALSE))
-#   
-# 
-# # join the pass fail columns onto the summary data
-# not_final_test_params = c("pf_Ith1d", "pf_Iop1", "pf_Pf4", "pf_Vf4", "pf_KINK", "pf_Idark", "pf_Ipd4", "pf_dPf4_pct")
-# df_summary_final = left_join(df_summary, df_summary_pf, by = join_by(els_id, ch, timestamp_liv, test_id)) |> 
-#   mutate(
-#     pf_final = case_when(
-#       test_id == "FinalTest" ~
-#         if_all(
-#           .cols = starts_with("pf_"),
-#           .fns = \(x) x == TRUE
-#         ),
-#       .default =
-#         if_all(
-#           .cols = any_of(not_final_test_params),
-#           .fns = \(x) x == TRUE
-#         )
-#     )
-#   )
-
-
 # output excel file with conditional formatting
 summary_output_path = here("data", "output", "ELS summary data.xlsx")
 # if (!fs::file_exists(summary_output_path)) {
@@ -297,62 +233,6 @@ summary_output_path = here("data", "output", "ELS summary data.xlsx")
   saveWorkbook(wb, summary_output_path, overwrite = TRUE)
   
 # }
-
-
-```
-
-```{r}
-
-# # values to assign for conditional results
-# cond_true    <- TRUE
-# cond_false   <- FALSE
-# cond_missing <- TRUE
-# 
-# # ensure df_spec has one row per symbol (keep the first if there are duplicates)
-# df_spec_clean = df_spec %>%
-#   distinct(symbol, .keep_all = TRUE)
-# 
-# # calculate pass/fail results
-# df_summary_pf = df_summary |> 
-#   # select enough columns for a unique ID, and the columns to judge
-#   select(els_id, ch, test_id, timestamp_liv, df_spec_clean$symbol) |>
-#   
-#   # pivot longer only the measurement columns that also appear as symbols in df_spec
-#   pivot_longer(
-#     cols = any_of(df_spec_clean$symbol),
-#     names_to = "symbol",
-#     values_to = "value"
-#   ) |>
-#   
-#   # join the spec limits for each parameter symbol
-#   left_join(df_spec_clean |> select(symbol, LSL, USL), by = "symbol") |>
-#   
-#   # compute pass/fail per row by assigning the cond_* values
-#   mutate(
-#     pf_value = if_else(
-#       condition = between(value, LSL, USL),
-#       true      = cond_true,
-#       false     = cond_false,
-#       missing   = cond_missing
-#     ),
-#     pf_col = paste0("pf_", symbol)
-#   ) |>
-#   
-#   # Keep the original data + the computed pf flags, then pivot wider
-#   select(-LSL, -USL, -symbol, -value) |> 
-#   pivot_wider(
-#     names_from  = pf_col,
-#     values_from = pf_value
-#   )
-# 
-# df_summary_final = left_join(df_summary, df_summary_pf) |> 
-#   mutate(
-#     pf_final = if_all(
-#       .cols = starts_with("pf_"),
-#       .fns = \(x) x == TRUE
-#     )
-#   )
-
 
 
 ```
@@ -496,7 +376,7 @@ for (this_els in els_list) {
     )
   
   print(p)
-  this_fname = here("plots", str_glue("dLdI curves {this_els}.png"))
+  this_fname = here("plots", str_glue("VI curves {this_els}.png"))
   # if (!fs::file_exists(this_fname)){
     ggsave(filename = this_fname, dpi = 300, width = 8, height = 5)
   # }
@@ -576,8 +456,8 @@ for (this_els in els_list) {
 
 ```
 
-
 ## optical spectra, by channel
+
 ```{r}
 #| fig-width: 8
 #| fig-height: 5
@@ -759,10 +639,4 @@ for (this_els in els_list) {
 }
 
 ```
-
-
-
-
-
-
 

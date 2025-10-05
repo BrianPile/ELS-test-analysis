@@ -70,6 +70,7 @@ combine_raw_liv_csv = function(
       cols_remove = FALSE
     ) |> 
     relocate(fname, .before = els_id) |>
+    mutate(els_id = toupper(els_id)) |> 
     mutate(els_num = parse_number(els_id), .after = els_id) |> 
     mutate(ch = parse_number(ch)) |>
     mutate(ch_oe = (ch-1) %% 4 + 1, .after = ch) |> 
@@ -137,7 +138,7 @@ combine_raw_osa_csv = function(
     separate_wider_regex(
       cols = fname,
       patterns = c(
-        els_id = "^ELS[^_]+", "-",
+        els_id = "^[^_]+", "-",
         ch = "CH\\d", "-",
         temperature = "\\d{2}C", "-",
         If = "\\d{3}", "mA-",
@@ -146,6 +147,7 @@ combine_raw_osa_csv = function(
       ),
       too_few = "error"
     ) |> 
+    mutate(els_id = toupper(els_id)) |> 
     mutate(els_num = parse_number(els_id), .after = els_id) |> 
     mutate(ch = parse_number(ch)) |> 
     mutate(ch_oe = (ch-1) %% 4 + 1, .after = ch) |> 

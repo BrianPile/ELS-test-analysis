@@ -47,7 +47,7 @@ judge_spec_compliance = function(df_summary, df_spec) {
   
   
   # join the pass fail columns onto the summary data
-  not_final_test_params = c("pf_Ith1d", "pf_Iop1", "pf_Pf4", "pf_Vf4", "pf_KINK", "pf_Idark", "pf_Ipd4", "pf_dPf4_pct")
+  not_final_test_params = c("pf_Ith1d", "pf_Iop1", "pf_Pf4", "pf_Vf4", "pf_KINK", "pf_Idark", "pf_Ipd4", "pf_dPf4_pct") # only these parameters are checked at tests other than FinalTest
   df_summary_final = left_join(df_summary, df_summary_pf, by = join_by(els_id, ch, timestamp_liv, test_id)) |> 
     mutate(
       pf_final = case_when(
