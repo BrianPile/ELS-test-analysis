@@ -12,6 +12,7 @@ judge_spec_compliance = function(df_summary, df_spec) {
     distinct(symbol, .keep_all = TRUE)
   
   # calculate pass/fail results
+  df_spec
   df_summary_pf = df_summary |> 
     # select enough columns for a unique ID, and the columns to judge
     select(els_id, ch, test_id, timestamp_liv, df_spec_clean$symbol) |>

@@ -27,6 +27,10 @@ theme_set(theme_bw())
 df_spec = readxl::read_xlsx(
   path = here("doc", "ELS test specification table v0.xlsx"),
   sheet = "manual tester spec"
+  ) |> 
+  filter(
+    !(symbol %in% c("dLp")),
+    is.na(symbol) == FALSE
   )
 
 # wavelength targets
@@ -84,12 +88,16 @@ if (fs::file_exists(combined_osa_path)) {
 df_liv = df_liv |>
   filter(
     .by = c(els_id, ch, test_id),
+    str_detect(els_id, "ELSM"),
+    test_id %in% c("UVcure", "OvenRamp", "TC10", "FinalTest"),
     timestamp == max(timestamp)
   )
 
 df_osa = df_osa |>
   filter(
     .by = c(els_id, ch, test_id),
+    str_detect(els_id, "ELSM"),
+    test_id %in% c("UVcure", "OvenRamp", "TC10", "FinalTest"),
     timestamp == max(timestamp)
   )
 
@@ -169,6 +177,13 @@ df_summary_osa_wide = df_summary_osa |>
     names_sep = ""
   )
 
+# add channel wavelength spacing column
+df_summary_osa_wide = df_summary_osa_wide |> 
+  mutate(
+    .by = c(els_id, test_id, oe_position),
+    dLp7 = Lp7 - lag(Lp7, order_by = ch_oe)
+  )
+
 ## full summary
 df_summary = full_join(
   x = df_summary_liv,
@@ -204,15 +219,13 @@ df_summary_final = judge_spec_compliance(df_summary, df_spec)
 ```
 
 
-
-
 ```{r}
 # output excel file with conditional formatting
 summary_output_path = here("data", "output", "ELS summary data.xlsx")
 # if (!fs::file_exists(summary_output_path)) {
   
   data_rows = 2:(nrow(df_summary_final)+1)
-  pf_cols = 124:135
+  pf_cols = 125:136
   wb = createWorkbook()
   addWorksheet(wb, "summary data")
   writeData(wb, "summary data", df_summary_final)
@@ -230,10 +243,10 @@ summary_output_path = here("data", "output", "ELS summary data.xlsx")
   )
   freezePane(wb, "summary data", firstActiveRow = 2, firstActiveCol = 11)
   addFilter(wb, "summary data", row = 1, cols = 1:ncol(df_summary_final))
+  # protectWorkbook(wb)
   saveWorkbook(wb, summary_output_path, overwrite = TRUE)
   
 # }
-
 
 ```
 
@@ -273,8 +286,9 @@ df_summary |>
 ```{r}
 
 # get list of els_is to analyze
-els_list = df_liv |> 
+els_list = df_liv |> teams
   filter(
+    str_detect(els_id, "ELSM"),
     els_num |> between(0, 1000)
   ) |> 
   pull(els_id) |> 
@@ -286,6 +300,7 @@ if (!fs::dir_exists(here("plots"))) {
 }
 
 ```
+
 
 ## LI curves
 
