@@ -22,7 +22,8 @@
 
 combine_raw_liv_csv = function(
     raw_dir = here::here("..", "manual test", "LIV"),
-    output_path = here::here("data", "processed", "ELS manual test - combined liv data.csv")
+    output_path = here::here("data", "processed", "ELS manual test - combined liv data.csv"),
+    save_flag = FALSE
 ) {
   
   
@@ -91,7 +92,10 @@ combine_raw_liv_csv = function(
     mutate(dut_id = paste(sep = "-", els_id, ch), .after = els_num)    
   
   # write combined data to csv file ----
-  data.table::fwrite(df_liv, file = output_path)
+  if (save_flag) {
+    message("writing LIV csv file!!!")
+    data.table::fwrite(df_liv, file = output_path)
+  }
   
   return(df_liv)
   
@@ -100,7 +104,8 @@ combine_raw_liv_csv = function(
 
 combine_raw_osa_csv = function(
     raw_dir = here::here("..", "manual test", "OSA"),
-    output_path = here::here("data", "processed", "ELS manual test - combined osa data.csv")
+    output_path = here::here("data", "processed", "ELS manual test - combined osa data.csv"),
+    save_flag = FALSE
 ) {
   
   # wavelength targets
@@ -173,7 +178,10 @@ combine_raw_osa_csv = function(
     relocate(Lpspec, .after = ch_oe)
   
   # write combined data to csv file ----
-  data.table::fwrite(df_osa, file = output_path)
+  if (save_flag) {
+    message("Saving OSA csv file!!!")
+    data.table::fwrite(df_osa, file = output_path)
+  }
   
   return(df_osa)
   

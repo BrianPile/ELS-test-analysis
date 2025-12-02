@@ -34,7 +34,7 @@ Install devparext package from GitHub
 
 
 
-Run Analysis
+Run Analysis in Rstudio IDE
 
 1. Open the R project file inside the 'ELS test analysis' project directory
 2. Open the 'ELS test analysis.Rproj' R project file
@@ -47,4 +47,7 @@ Run Analysis
 
 
 
+Run Analysis in Batch Mode
 
+1. double click the file C:\Users\ELS\POET Technologies Dropbox\lab computers\NSM ELS test\ELS test analysis\run_els_extraction_summary.bat
+2. the output summary file is located at /data/output/ELS summary data.xlsx

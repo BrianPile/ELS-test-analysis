@@ -192,7 +192,7 @@ df_summary = full_join(
   suffix = c("_liv", "_osa")
 ) |> 
   mutate(
-    test_id = fct_relevel(test_id, "UVcure", "OvenRamp", "TC10", "FinalTest")
+    test_id = fct_relevel(test_id, "UVcure", "OvenRamp", "TC10", "FinalTest","Verify")
   ) |> 
   arrange(els_id, test_id, ch)
 
@@ -218,35 +218,34 @@ df_summary_final = judge_spec_compliance(df_summary, df_spec)
 
 ```
 
-
 ```{r}
-# output excel file with conditional formatting
-summary_output_path = here("data", "output", "ELS summary data.xlsx")
-# if (!fs::file_exists(summary_output_path)) {
-  
-  data_rows = 2:(nrow(df_summary_final)+1)
-  pf_cols = 125:136
-  wb = createWorkbook()
-  addWorksheet(wb, "summary data")
-  writeData(wb, "summary data", df_summary_final)
-  fail_style = createStyle(bgFill = "#F2DCDB", fontColour = "#9C0006")  # red fill
-  pass_style = createStyle(bgFill = "#C6EFCE", fontColour = "#006100")  # green fill
-  conditionalFormatting(
-    wb, "summary data",
-    cols = pf_cols, rows = data_rows,
-    rule = "TRUE", type = "contains", style = pass_style
-  )
-  conditionalFormatting(
-    wb, "summary data",
-    cols = pf_cols, rows = data_rows,
-    rule = "FALSE", type = "contains", style = fail_style
-  )
-  freezePane(wb, "summary data", firstActiveRow = 2, firstActiveCol = 11)
-  addFilter(wb, "summary data", row = 1, cols = 1:ncol(df_summary_final))
-  # protectWorkbook(wb)
-  saveWorkbook(wb, summary_output_path, overwrite = TRUE)
-  
-# }
+# # output excel file with conditional formatting
+# summary_output_path = here("data", "output", "ELS summary data.xlsx")
+# # if (!fs::file_exists(summary_output_path)) {
+#   
+#   data_rows = 2:(nrow(df_summary_final)+1)
+#   pf_cols = 125:136
+#   wb = createWorkbook()
+#   addWorksheet(wb, "summary data")
+#   writeData(wb, "summary data", df_summary_final)
+#   fail_style = createStyle(bgFill = "#F2DCDB", fontColour = "#9C0006")  # red fill
+#   pass_style = createStyle(bgFill = "#C6EFCE", fontColour = "#006100")  # green fill
+#   conditionalFormatting(
+#     wb, "summary data",
+#     cols = pf_cols, rows = data_rows,
+#     rule = "TRUE", type = "contains", style = pass_style
+#   )
+#   conditionalFormatting(
+#     wb, "summary data",
+#     cols = pf_cols, rows = data_rows,
+#     rule = "FALSE", type = "contains", style = fail_style
+#   )
+#   freezePane(wb, "summary data", firstActiveRow = 2, firstActiveCol = 11)
+#   addFilter(wb, "summary data", row = 1, cols = 1:ncol(df_summary_final))
+#   # protectWorkbook(wb)
+#   saveWorkbook(wb, summary_output_path, overwrite = TRUE)
+#   
+# # }
 
 ```
 
@@ -254,7 +253,7 @@ summary_output_path = here("data", "output", "ELS summary data.xlsx")
 
 ```{r}
 #| label: delta-power-pct
-#| 
+#| message: FALSE
 
 df_summary |> 
   filter(
@@ -277,6 +276,9 @@ df_summary |>
     title = "Output Power Change, 400mA, 50C",
     subtitle = "panels by ELS ID",
     color = "channel"
+  ) +
+  theme(
+    strip.text = element_text(margin = margin(1,1,1,1))
   )
 
 ```
@@ -286,7 +288,7 @@ df_summary |>
 ```{r}
 
 # get list of els_is to analyze
-els_list = df_liv |> teams
+els_list = df_liv |> 
   filter(
     str_detect(els_id, "ELSM"),
     els_num |> between(0, 1000)
@@ -300,7 +302,6 @@ if (!fs::dir_exists(here("plots"))) {
 }
 
 ```
-
 
 ## LI curves
 
@@ -345,7 +346,7 @@ for (this_els in els_list) {
   p = df_liv |>
     group_by(across(-c(current:mpd_current))) |> 
     mutate(
-      dLdI = my_derivative(current, my_smooth(power, N = 3))
+      dLdI = my_derivative(current, my_smooth(power, N = 1))
     ) |> 
     filter(els_id == this_els) |> 
     ggplot(aes(x = current/1e-3, y = dLdI, color = test_id)) +
@@ -654,4 +655,3 @@ for (this_els in els_list) {
 }
 
 ```
-
